@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Correlation and Regression, with a Cryptographic Lens</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f2f5f9;--panel:#fff;--ink:#14213d;--mute:#5b6679;--line:#d5dce7;--c1:#1d5fd6;--c2:#c2185b;--c3:#0e8a6a;--code:#e9eef6;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1727;--panel:#16233a;--ink:#e6edf7;--mute:#9aa8bf;--line:#2a3a56;--c1:#6ea3ff;--c2:#ff7fb0;--c3:#4fd1a8;--code:#1d2d49}}
+:root[data-theme="dark"]{--bg:#0e1727;--panel:#16233a;--ink:#e6edf7;--mute:#9aa8bf;--line:#2a3a56;--c1:#6ea3ff;--c2:#ff7fb0;--c3:#4fd1a8;--code:#1d2d49}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:24px 18px 60px}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;line-height:1.2;margin:0 0 .5em}
+h1{font-size:clamp(2rem,5vw,3.1rem);letter-spacing:-.02em}
+h2{font-size:1.7rem;margin-top:2.4em;padding-top:.6em;border-top:2px solid var(--line)}
+h3{font-size:1.15rem;margin-top:1.4em}
+p{max-width:72ch}
+.lead{font-size:1.15rem;color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.math{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95rem;background:var(--code);border-left:4px solid var(--c1);padding:12px 14px;margin:12px 0;overflow-x:auto;white-space:pre;border-radius:0 6px 6px 0}
+.proof{border-left-color:var(--c3)}
+.warn{border-left-color:var(--c2)}
+textarea,select,button,input{font:inherit;color:var(--ink)}
+textarea{width:100%;height:150px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-family:ui-monospace,Menlo,monospace;font-size:.9rem}
+select,button{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button.go{background:var(--c1);color:#fff;border-color:var(--c1)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
+.ctrl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:10px}
+.ctrl label{display:flex;gap:8px;align-items:center;font-size:.92rem;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.stat small{color:var(--mute);display:block;font-size:.8rem}
+.stat b{font-family:ui-monospace,Menlo,monospace;font-size:1.1rem}
+.cwrap{position:relative;height:380px}
+.scroll{overflow:auto;max-height:260px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line);font-family:ui-monospace,Menlo,monospace}
+th{position:sticky;top:0;background:var(--code);font-family:system-ui,sans-serif}
+td:first-child,th:first-child{text-align:left}
+.check{padding:12px 14px;border-radius:8px;border:1px solid var(--c3);margin-top:12px}
+.check.bad{border-color:var(--c2)}
+.sw{display:inline-block;width:14px;height:4px;vertical-align:middle;margin-right:6px}
+table.cmp td,table.cmp th{text-align:left;font-family:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>Correlation, regression, and why they matter for cryptography</h1>
+<p class="lead">Enter any two-variable dataset, get both regression lines, and watch the identity r² = b<sub>y|x</sub>·b<sub>x|y</sub> hold numerically. Then read the proofs.</p>
+
+<h2>1. What correlation measures</h2>
+<p>Covariance tells you whether two variables move together; the correlation coefficient rescales it to a unit-free number between −1 and 1.</p>
+<div class="math">Cov(X,Y) = E[(X − μx)(Y − μy)] = E[XY] − E[X]E[Y]
+r = Cov(X,Y) / (σx · σy)        −1 ≤ r ≤ 1  (Cauchy–Schwarz)</div>
+<p>r measures <b>linear</b> association only. r = ±1 means every point lies on a line; r = 0 means no linear trend, which is weaker than saying the variables have nothing to do with each other (see section 5).</p>
+
+<div class="grid">
+<div class="panel"><h3>Side-channel attacks</h3><p>In correlation power analysis, an attacker guesses a key byte k, predicts leakage as the Hamming weight HW(Sbox(p ⊕ k)), and computes r against measured power traces. The right guess gives the largest |r|.</p></div>
+<div class="panel"><h3>Correlation attacks on stream ciphers</h3><p>If a combiner’s output z agrees with one LFSR’s output x with probability ½ + ε, then z and x are correlated, and the register can be attacked on its own (Siegenthaler).</p></div>
+<div class="panel"><h3>Randomness testing</h3><p>A good keystream should show r ≈ 0 against the plaintext and against shifted copies of itself. Zero correlation is necessary, not sufficient.</p></div>
+</div>
+
+<h2>2. Regression lab</h2>
+<div class="panel">
+<div class="ctrl">
+<label>Preset <select id="preset">
+<option value="lin">Positive example (linear trend)</option>
+<option value="neg">Negative example</option>
+<option value="hw">Crypto: Hamming-weight leakage</option>
+<option value="sq">Nonlinear example: Y = X² (dependent, r ≈ 0)</option>
+<option value="ind">Independent variables</option></select></label>
+<label>n <input type="range" id="n" min="8" max="150" value="40"> <span id="nv">40</span></label>
+<label>noise <input type="range" id="noise" min="0" max="5" step="0.1" value="1.5"> <span id="noisev">1.5</span></label>
+<button class="go" id="gen">Generate data</button>
+</div>
+<p style="margin:6px 0;color:var(--mute);font-size:.9rem">Or paste your own pairs below (one “x y” pair per line, separated by space, comma, semicolon or tab; use a period for decimals; a header row is optional and ignored). Results update as you type.</p>
+<textarea id="data" aria-label="Dataset of x,y pairs" spellcheck="false"></textarea>
+<div class="stats" id="stats"></div>
+<div class="cwrap"><canvas id="chart" aria-label="Scatter plot with both regression lines"></canvas></div>
+<p style="font-size:.9rem;color:var(--mute)"><span class="sw" style="background:var(--c1)"></span>y on x: y = a + b·x &nbsp; <span class="sw" style="background:var(--c2)"></span>x on y: x = a′ + b′·y &nbsp; Hover points for values.</p>
+<div id="eqs"></div>
+<p style="font-size:.92rem;color:var(--mute)">Both lines pass through (x̄, ȳ). Line 2 minimises <b>horizontal</b> residuals Σ(xᵢ − a′ − b′yᵢ)², a different problem from line 1, so the lines are generally <b>not inverses</b> of each other. It is drawn in the (x, y) plane as y = (x − a′)/b′ when b′ ≠ 0.</p>
+<div class="check" id="check"></div>
+<h3>Geometric-mean identity</h3>
+<div class="scroll" style="max-height:none"><table class="cmp" id="gm"></table></div>
+<h3>Automated interpretation</h3>
+<div class="check" id="interp"></div>
+<h3>Vertical residuals for y on x</h3>
+<p style="font-size:.92rem;color:var(--mute)">Residuals are eᵢ = yᵢ − (a + b·xᵢ). Curvature or changing spread here reveals what r alone can hide.</p>
+<div class="cwrap" style="height:260px"><canvas id="rchart" aria-label="Residual plot"></canvas></div>
+<h3>Fitted values and residuals (line y on x)</h3>
+<div class="scroll"><table id="tbl"></table></div>
+</div>
+
+<h2>3. Solving for a and b</h2>
+<p>Choose the line ŷ = a + bx that minimises the sum of squared vertical errors.</p>
+<div class="math">S(a,b) = Σ (yᵢ − a − b·xᵢ)²
+
+∂S/∂a = −2 Σ (yᵢ − a − b·xᵢ) = 0   ⇒   Σy = n·a + b·Σx   ⇒   a = ȳ − b·x̄
+∂S/∂b = −2 Σ xᵢ(yᵢ − a − b·xᵢ) = 0 ⇒   Σxy = a·Σx + b·Σx²
+
+Substitute a:   Σxy − n·x̄·ȳ = b (Σx² − n·x̄²)
+
+b = Sxy / Sxx = Cov(X,Y) / Var(X) = r · σy / σx
+a = ȳ − b·x̄</div>
+<p>The Hessian of S is [[2n, 2Σx],[2Σx, 2Σx²]], with determinant 4n·Sxx. It is positive whenever the xᵢ are not all equal, so this stationary point is the unique minimum. Here Sxx = Σ(xᵢ − x̄)², Syy = Σ(yᵢ − ȳ)², Sxy = Σ(xᵢ − x̄)(yᵢ − ȳ).</p>
+<p>Swapping roles (regressing x on y, which minimises the horizontal residuals Σ(xᵢ − a′ − b′yᵢ)²) gives the second line: b′ = Sxy / Syy and a′ = x̄ − b′·ȳ.</p>
+
+<h2>4. r is the geometric mean of the two coefficients</h2>
+<div class="math proof">b · b′ = (Sxy / Sxx) · (Sxy / Syy) = Sxy² / (Sxx · Syy) = r²
+
+⇒  r = ± √(b · b′)</div>
+<p>Taking the positive geometric mean alone gives only |r|, so the sign is restored explicitly: r = sign(Sxy)·√(b·b′), with sign(0) = 0. Both lines pass through (x̄, ȳ). The sign of r is the common sign of b and b′, since Sxx, Syy &gt; 0 force both to share the sign of Sxy. Because |r| ≤ 1, the product b·b′ never exceeds 1. When |r| = 1 the two lines coincide; when r = 0 they become the horizontal and vertical lines through (x̄, ȳ), perpendicular to each other. The lab above checks this on your data every time.</p>
+
+<h2>5. Correlation versus regression</h2>
+<div class="grid">
+<div class="panel"><h3>Correlation</h3><p>Pearson’s r describes the direction and strength of <b>linear</b> association between two numerical variables. It is unit-free, symmetric in X and Y, and ranges from −1 to +1. A value near zero does not rule out a nonlinear relationship.</p><div class="math">r = Sxy / √(Sxx·Syy)</div></div>
+<div class="panel"><h3>Regression</h3><p>Regression predicts a response from a predictor by estimating an intercept and slope. The slope carries units of response per unit of predictor and depends on which variable is the response, so it is not symmetric.</p><div class="math">ŷ = a + b·x,   b = r·σy/σx</div></div>
+</div>
+<p>The two are linked by b = r·σy/σx: the slope is the correlation rescaled by the spread of the variables. For simple linear regression <b>with an intercept</b>, R² = r². That identity does not hold automatically for no-intercept or multiple regression models.</p>
+<div class="panel"><h3>Association is not causation</h3><p>An observed correlation can come from a common cause, selection effects, coincidence, or a genuine causal link. The data alone cannot tell these apart; causal claims need substantive assumptions and a suitable study design.</p></div>
+
+<h2>6. Independence implies uncorrelation</h2>
+<div class="math proof">Claim: X, Y independent (with finite variances)  ⇒  Cov(X,Y) = 0, hence r = 0.
+
+Discrete case. Independence means P(X=x, Y=y) = P(X=x)·P(Y=y), so
+
+E[XY] = Σx Σy x·y·P(X=x)·P(Y=y)
+      = ( Σx x·P(X=x) ) · ( Σy y·P(Y=y) )
+      = E[X] · E[Y]
+
+Continuous case: replace the sums with integrals and the pmfs with
+densities; f(x,y) = fX(x)·fY(y) factorises the double integral the same way.
+
+Therefore Cov(X,Y) = E[XY] − E[X]E[Y] = 0.   ∎</div>
+<div class="math warn">The converse is false.
+X uniform on {−1, 0, 1}, Y = X².
+E[X] = 0 and E[XY] = E[X³] = 0, so Cov = 0 and r = 0.
+Yet Y is a function of X: P(Y=0 | X=0) = 1 while P(Y=0) = 1/3.</div>
+<p>Try the “Y = X²” preset in the lab: the points trace a parabola, r lands near 0, and the regression line is flat. For cryptography this is the key lesson. A scheme passing a correlation test has only shown the absence of a <em>linear</em> relationship; a nonlinear dependency can still be exploited, which is why attackers also use mutual information and higher-order tests.</p>
+<p>Two caveats. The theorem is about <b>population</b> correlation: independent variables can still show a nonzero <b>sample</b> r through sampling variation. And if either variance is zero, Pearson correlation is undefined rather than zero.</p>
+
+<h3>Quick reference</h3>
+<table class="cmp"><tr><th>Property</th><th>Independent</th><th>Uncorrelated</th></tr>
+<tr><td>Cov(X,Y) = 0</td><td>Always</td><td>By definition</td></tr>
+<tr><td>E[XY] = E[X]E[Y]</td><td>Always</td><td>Always</td></tr>
+<tr><td>Joint distribution factorises</td><td>Yes</td><td>Not necessarily</td></tr>
+<tr><td>Nonlinear dependence possible</td><td>No</td><td>Yes</td></tr></table>
+
+<h2>7. Conclusion</h2>
+<div class="grid">
+<div class="panel"><h3>What the computation shows</h3><p>Solving the normal equations gives two least-squares lines, y on x and x on y, that both pass through (x̄, ȳ). Their slopes multiply to r², so the signed geometric mean of the slopes equals Pearson’s r. Independence forces E[XY] = E[X]E[Y], so independent variables have zero covariance and zero correlation.</p></div>
+<div class="panel"><h3>What it cannot show</h3><p>A sample cannot prove causation or population independence. A near-zero r is consistent with strong nonlinear dependence, as Y = X² demonstrates, and the converse of the independence theorem is false.</p></div>
+<div class="panel"><h3>Why it matters in cryptography</h3><p>Correlation is the attacker’s tool in power analysis and in attacks on LFSR-based stream ciphers, and the designer’s first sanity check on keystreams. Because uncorrelated does not mean independent, a secure design must withstand nonlinear tests too.</p></div>
+</div>
+<p>In short: correlation measures linear association, regression turns it into a prediction rule, the two are tied together exactly by r² = b·b′, and independence is a strictly stronger property than zero correlation.</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const hw=b=>{let c=0;while(b){c+=b&1;b>>=1}return c};
+function generate(){
+  const n=+$("n").value,s=+$("noise").value,p=$("preset").value,rows=[];
+  for(let i=0;i<n;i++){
+    let x,y;
+    if(p==="lin"){x=Math.random()*10;y=2+0.8*x+s*gauss()}
+    else if(p==="neg"){x=Math.random()*10;y=9-0.8*x+s*gauss()}
+    else if(p==="hw"){x=Math.floor(Math.random()*256);y=hw(x)+s*gauss()}
+    else if(p==="sq"){x=Math.random()*6-3;y=x*x+s*0.3*gauss()}
+    else{x=gauss()*2+5;y=gauss()*2+5}
+    rows.push(x.toFixed(2)+" "+y.toFixed(2));
+  }
+  $("data").value=rows.join("\n");update();
+}
+function parse(){
+  const pts=[];
+  $("data").value.split(/\n/).forEach(l=>{
+    const t=l.trim().split(/[\s,;]+/).map(Number);
+    if(t.length>=2&&isFinite(t[0])&&isFinite(t[1]))pts.push([t[0],t[1]]);
+  });return pts;
+}
+const f=(v,d=4)=>Number.isFinite(v)?(Math.abs(v)<1e-10?"0":v.toFixed(d)):"n/a";
+let chart,rchart;
+function update(){
+  const pts=parse(),n=pts.length;
+  if(n<3){$("stats").innerHTML="<div class='stat'><small>Need at least 3 pairs</small></div>";return}
+  const mx=pts.reduce((s,p)=>s+p[0],0)/n,my=pts.reduce((s,p)=>s+p[1],0)/n;
+  let Sxx=0,Syy=0,Sxy=0;
+  pts.forEach(([x,y])=>{Sxx+=(x-mx)**2;Syy+=(y-my)**2;Sxy+=(x-mx)*(y-my)});
+  if(Sxx===0||Syy===0){$("stats").innerHTML="<div class='stat'><small>x or y is constant: the correlation is undefined. Vary both columns.</small></div>";return}
+  const r=Sxy/Math.sqrt(Sxx*Syy),b=Sxy/Sxx,a=my-b*mx,bp=Sxy/Syy,ap=mx-bp*my;
+  const S=[["n",n],["x̄",f(mx)],["ȳ",f(my)],["Sxx",f(Sxx)],["Syy",f(Syy)],["Sxy",f(Sxy)],["Cov(X,Y), sample",f(Sxy/(n-1))],["r",f(r)],["r²",f(r*r)],["SD of X",f(Math.sqrt(Sxx/(n-1)))],["SD of Y",f(Math.sqrt(Syy/(n-1)))]];
+  $("stats").innerHTML=S.map(([k,v])=>`<div class="stat"><small>${k}</small><b>${v}</b></div>`).join("");
+  $("eqs").innerHTML=`<div class="math">Line 1 (y on x):  y = ${f(a)} + ${f(b)}·x     a = ȳ − b·x̄,  b = Sxy/Sxx
+Line 2 (x on y):  x = ${f(ap)} + ${f(bp)}·y     a′ = x̄ − b′·ȳ,  b′ = Sxy/Syy</div>`;
+  const prod=b*bp,gm=Math.sign(Sxy)*Math.sqrt(prod),ok=Math.abs(gm-r)<1e-9&&Math.abs(prod-r*r)<1e-9;
+  $("check").className="check"+(ok?"":" bad");
+  $("check").innerHTML=`<b>${ok?"Verified":"Mismatch"}:</b> b·b′ = ${f(b)} × ${f(bp)} = ${f(prod,6)} and r² = ${f(r*r,6)}.<br>
+  ± √(b·b′) = ${f(gm,6)} (sign taken from b) and r = ${f(r,6)}.`;
+  $("gm").innerHTML=`<tr><th>Quantity</th><th>Value</th></tr><tr><td>Product of slopes b·b′</td><td>${f(prod,8)}</td></tr><tr><td>r²</td><td>${f(r*r,8)}</td></tr><tr><td>Signed square root, sign(b)·√(b·b′)</td><td>${f(gm,8)}</td></tr><tr><td>r</td><td>${f(r,8)}</td></tr><tr><td>Difference |gm − r|</td><td>${Math.abs(gm-r).toExponential(2)}</td></tr>`;
+  const ar=Math.abs(r),str=ar<0.3?"weak":ar<0.7?"moderate":"strong",dir=r>0?"positive":r<0?"negative":"no";
+  $("interp").innerHTML=`The sample shows a <b>${str} ${dir}</b> linear association (r = ${f(r,3)}). The line y on x explains about <b>${f(r*r*100,1)}%</b> of the variance in y (R² = r² for simple regression with an intercept). ${ar<0.3?"A small |r| rules out only a linear trend: check the residual plot, because a strong nonlinear dependence can still be present. ":""}${ar>0.95?"The two regression lines nearly coincide. ":"The two lines are visibly different; the smaller |r| is, the wider the angle between them. "}These numbers describe this sample only; they do not establish causation or population independence.`;
+  const xs=pts.map(p=>p[0]),x0=Math.min(...xs),x1=Math.max(...xs),ys=pts.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys);
+  const l1=[{x:x0,y:a+b*x0},{x:x1,y:a+b*x1}];
+  let l2;
+  if(Math.abs(bp)>1e-12)l2=[{x:x0,y:(x0-ap)/bp},{x:x1,y:(x1-ap)/bp}];
+  else l2=[{x:mx,y:y0},{x:mx,y:y1}];
+  const ds=[
+    {label:"data",data:pts.map(p=>({x:p[0],y:p[1]})),backgroundColor:css("--mute"),pointRadius:3.5},
+    {label:"y on x",type:"line",data:l1,borderColor:css("--c1"),borderWidth:3,pointRadius:0},
+    {label:"x on y",type:"line",data:l2,borderColor:css("--c2"),borderWidth:3,pointRadius:0},
+    {label:"(x̄, ȳ)",data:[{x:mx,y:my}],backgroundColor:css("--c3"),pointRadius:8,pointStyle:"rectRot"}
+  ];
+  const yr=y1-y0||1,xr=x1-x0||1;
+  const opts={responsive:true,maintainAspectRatio:false,animation:{duration:250},
+    scales:{x:{title:{display:true,text:"x",color:css("--ink")},min:x0-xr*.05,max:x1+xr*.05,ticks:{color:css("--mute")},grid:{color:css("--line")}},
+            y:{title:{display:true,text:"y",color:css("--ink")},min:y0-yr*.1,max:y1+yr*.1,ticks:{color:css("--mute")},grid:{color:css("--line")}}},
+    plugins:{legend:{labels:{color:css("--ink")}}}};
+  if(chart){chart.data.datasets=ds;chart.options=opts;chart.update()}
+  else chart=new Chart($("chart"),{type:"scatter",data:{datasets:ds},options:opts});
+  let h="<tr><th>#</th><th>x</th><th>y</th><th>ŷ = a+bx</th><th>residual</th><th>residual²</th></tr>",sse=0;
+  pts.forEach(([x,y],i)=>{const yh=a+b*x,e=y-yh;sse+=e*e;h+=`<tr><td>${i+1}</td><td>${f(x,2)}</td><td>${f(y,2)}</td><td>${f(yh,3)}</td><td>${f(e,3)}</td><td>${f(e*e,3)}</td></tr>`});
+  h+=`<tr><th>Σ</th><th></th><th></th><th></th><th></th><th>${f(sse,3)}</th></tr>`;
+  $("tbl").innerHTML=h;
+  const rd=[{label:"residuals",data:pts.map(([x,y])=>({x,y:y-(a+b*x)})),backgroundColor:css("--c1"),pointRadius:3.5},{label:"zero",type:"line",data:[{x:x0,y:0},{x:x1,y:0}],borderColor:css("--mute"),borderWidth:2,pointRadius:0}];
+  const ro={responsive:true,maintainAspectRatio:false,animation:{duration:250},scales:{x:{ticks:{color:css("--mute")},grid:{color:css("--line")}},y:{title:{display:true,text:"residual",color:css("--ink")},ticks:{color:css("--mute")},grid:{color:css("--line")}}},plugins:{legend:{display:false}}};
+  if(rchart){rchart.data.datasets=rd;rchart.options=ro;rchart.update()}else rchart=new Chart($("rchart"),{type:"scatter",data:{datasets:rd},options:ro});
+}
+$("n").oninput=()=>$("nv").textContent=$("n").value;
+$("noise").oninput=()=>$("noisev").textContent=$("noise").value;
+$("gen").onclick=generate;
+$("preset").onchange=generate;
+$("data").oninput=update;
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{chart&&chart.destroy();chart=null;rchart&&rchart.destroy();rchart=null;update()});
+generate();
+</script>
+</body>
+</html>
